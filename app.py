@@ -20,7 +20,7 @@ if 'processed_records' not in st.session_state:
 def get_repository_info(repo_url):
     """Connects to the repository and fetches sets and metadata formats."""
     try:
-        sickle = Sickle(repo_url, timeout=15)
+        sickle = Sickle(repo_url, timeout=60) # Increased timeout
         sets = [{'setSpec': s.setSpec, 'setName': s.setName} for s in sickle.ListSets()]
         formats = [f.metadataPrefix for f in sickle.ListMetadataFormats()]
 
@@ -83,9 +83,22 @@ if repo_url:
                         st.session_state.records = []
                         st.session_state.processed_records = None
                     else:
-                        st.session_state.records = records
+                        # Convert to DataFrame for processing
+                        df = pd.DataFrame(records)
+
+                        # Filter out records with "No abstract available"
+                        if 'abstract' in df.columns:
+                            initial_count = len(df)
+                            # Ensure 'abstract' column is of string type for .str accessor
+                            df['abstract'] = df['abstract'].astype(str)
+                            df = df[~df['abstract'].str.contains("No abstract available", na=False)]
+                            filtered_count = len(df)
+                            st.info(f"Filtered out {initial_count - filtered_count} records with no abstract.")
+
+                        # Store the filtered records (converting back to list of dicts)
+                        st.session_state.records = df.to_dict('records')
                         st.session_state.processed_records = None
-                        st.success(f"Successfully harvested {len(records)} records.")
+                        st.success(f"Successfully harvested {len(st.session_state.records)} records.")
                         st.rerun() # Rerun to update display immediately
             else:
                 st.warning("Please make sure a set and format are selected.")
@@ -108,7 +121,6 @@ if st.session_state.records:
 
         # Use a fresh dataframe for processing based on the *original* harvest
         df_for_processing = pd.DataFrame(st.session_state.records)
-
         if not df_for_processing.empty:
             available_columns = sorted(df_for_processing.columns.tolist())
             column_to_normalize = st.selectbox("Select column to normalize:", options=available_columns)
